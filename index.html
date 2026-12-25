@@ -71,6 +71,9 @@
       cursor: pointer;
     }
     .client-item.active { border-color: var(--primary); background: #f0fdfa; }
+    .pet-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
+    .pet-tab { padding: 7px 12px; border-radius: 999px; font-size: 14px; }
+    .pet-tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
     .pet-stack { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 12px; }
     .record {
       border: 1px solid var(--border);
@@ -79,7 +82,7 @@
       margin-bottom: 10px;
       background: #fafafa;
     }
-    .record-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .record-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
     .photos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     .photo-wrap { position: relative; }
     .photo-wrap img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
@@ -128,7 +131,7 @@
   <div id="firebaseModal" class="modal-backdrop" aria-modal="true">
     <div class="modal">
       <h3 style="margin-top:0;">Ρύθμιση Firebase (ανά tablet)</h3>
-      <p class="muted">Επικόλλησε το <code>firebaseConfig</code> από το Firebase Console (JSON ή <code>const firebaseConfig = { ... }</code>). Αποθηκεύεται τοπικά σε αυτό το tablet.</p>
+      <p class="muted">Επικόλλησε το <code>firebaseConfig</code> από το Firebase Console. Αποθηκεύεται τοπικά σε αυτό το tablet.</p>
       <textarea id="firebaseConfigInput" rows="8" style="width:100%; font-family:monospace; font-size:12px;" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}'></textarea>
       <div id="firebaseError" class="error"></div>
       <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
@@ -138,16 +141,39 @@
     </div>
   </div>
 
-  <!-- Modal Πελάτη & Ζώου -->
+  <!-- Modal Πελάτη -->
   <div id="clientModal" class="modal-backdrop">
     <div class="modal">
-      <h3 id="clientModalTitle" style="margin-top:0;">Νέος Πελάτης &amp; Ζώο</h3>
+      <h3 id="clientModalTitle" style="margin-top:0;">Νέος Πελάτης</h3>
       <div class="row">
         <input id="cName" placeholder="Ονοματεπώνυμο *" required />
         <input id="cPhone" placeholder="Τηλέφωνο *" required />
       </div>
       <input id="cAddress" placeholder="Διεύθυνση" style="width:100%; margin-bottom:12px;" />
-      <h4>Στοιχεία Ζώου (κάθετα)</h4>
+      <div id="initialPetBlock">
+        <h4>Πρώτο Ζώο (κάθετα)</h4>
+        <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px;">
+          <input id="cPetName" placeholder="Όνομα ζώου *" />
+          <select id="cPetSpecies">
+            <option value="Σκύλος">Σκύλος</option>
+            <option value="Γάτα">Γάτα</option>
+            <option value="Άλλο">Άλλο</option>
+          </select>
+          <input id="cPetBreed" placeholder="Ράτσα" />
+          <input id="cPetAge" placeholder="Ηλικία" />
+        </div>
+      </div>
+      <div style="display:flex; gap:8px; justify-content:flex-end;">
+        <button type="button" class="secondary" onclick="closeModal('clientModal')">Άκυρο</button>
+        <button type="button" id="saveClientBtn">Αποθήκευση</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Καταχώρησης / Επεξεργασίας Ζώου -->
+  <div id="petModal" class="modal-backdrop">
+    <div class="modal">
+      <h3 id="petModalTitle" style="margin-top:0;">Καταχώρηση Νέου Ζώου</h3>
       <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px;">
         <input id="pName" placeholder="Όνομα ζώου *" required />
         <select id="pSpecies">
@@ -159,13 +185,13 @@
         <input id="pAge" placeholder="Ηλικία" />
       </div>
       <div style="display:flex; gap:8px; justify-content:flex-end;">
-        <button type="button" class="secondary" onclick="closeModal('clientModal')">Άκυρο</button>
-        <button type="button" id="saveClientBtn">Αποθήκευση</button>
+        <button type="button" class="secondary" onclick="closeModal('petModal')">Άκυρο</button>
+        <button type="button" id="savePetBtn">Αποθήκευση Ζώου</button>
       </div>
     </div>
   </div>
 
-  <!-- Modal Εξέτασης (Προσθήκη / Επεξεργασία) -->
+  <!-- Modal Εξέτασης -->
   <div id="examModal" class="modal-backdrop">
     <div class="modal">
       <h3 id="examModalTitle" style="margin-top:0;">Νέα Εξέταση</h3>
@@ -207,71 +233,70 @@
     } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
     const STORAGE_KEY = 'vet_firebase_config_v1';
-    const REQUIRED_KEYS = ['apiKey', 'projectId'];
-
-    let firebaseApp = null;
     let db = null;
     let unsubClients = null;
     let clients = [];
     let selectedClientId = null;
+    let selectedPetId = null;
+    let editingPetId = null;
     let editingExamId = null;
     let draftExamPhotos = [];
 
-    function normalizeEnvConfig(envObj) {
-      if (!envObj || typeof envObj !== 'object') return null;
-      const mapped = {
-        apiKey: envObj.apiKey || envObj.VITE_FIREBASE_API_KEY || envObj.FIREBASE_API_KEY,
-        authDomain: envObj.authDomain || envObj.VITE_FIREBASE_AUTH_DOMAIN || envObj.FIREBASE_AUTH_DOMAIN,
-        projectId: envObj.projectId || envObj.VITE_FIREBASE_PROJECT_ID || envObj.FIREBASE_PROJECT_ID,
-        storageBucket: envObj.storageBucket || envObj.VITE_FIREBASE_STORAGE_BUCKET || envObj.FIREBASE_STORAGE_BUCKET,
-        messagingSenderId: envObj.messagingSenderId || envObj.VITE_FIREBASE_MESSAGING_SENDER_ID || envObj.FIREBASE_MESSAGING_SENDER_ID,
-        appId: envObj.appId || envObj.VITE_FIREBASE_APP_ID || envObj.FIREBASE_APP_ID,
-        measurementId: envObj.measurementId || envObj.VITE_FIREBASE_MEASUREMENT_ID || envObj.FIREBASE_MEASUREMENT_ID
-      };
-      return mapped.apiKey && mapped.projectId ? mapped : null;
+    function formatDateEU(isoDate) {
+      if (!isoDate) return '';
+      const str = String(isoDate).trim();
+      const match = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (match) return `${match[3]}/${match[2]}/${match[1]}`;
+      return str;
+    }
+
+    function normalizeClient(raw) {
+      let pets = Array.isArray(raw.pets) ? [...raw.pets] : [];
+      if (!pets.length && raw.pet) {
+        pets = [{
+          id: raw.pet.id || 'legacy-pet',
+          name: raw.pet.name || '',
+          species: raw.pet.species || 'Σκύλος',
+          breed: raw.pet.breed || '',
+          age: raw.pet.age || '',
+          exams: Array.isArray(raw.exams) ? raw.exams : [],
+          products: Array.isArray(raw.products) ? raw.products : []
+        }];
+      }
+      pets = pets.map((p, idx) => ({
+        id: p.id || `pet-${idx}`,
+        name: p.name || '',
+        species: p.species || 'Σκύλος',
+        breed: p.breed || '',
+        age: p.age || '',
+        exams: Array.isArray(p.exams) ? p.exams : [],
+        products: Array.isArray(p.products) ? p.products : []
+      }));
+      return { ...raw, pets };
     }
 
     function parseFirebaseConfig(raw) {
       const trimmed = (raw || '').trim();
       if (!trimmed) throw new Error('Firebase config not defined.');
-
       const match = trimmed.match(/\{[\s\S]*\}/);
-      if (!match) throw new Error('Δεν βρέθηκε έγκυρο αντικείμενο firebaseConfig { ... }.');
-
+      if (!match) throw new Error('Δεν βρέθηκε έγκυρο μπλοκ { ... }.');
       const normalized = match[0]
         .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
         .replace(/'/g, '"')
         .replace(/,\s*([}\]])/g, '$1');
-
-      const parsed = JSON.parse(normalized);
-      const cfg = normalizeEnvConfig(parsed) || parsed;
-
-      for (const key of REQUIRED_KEYS) {
-        if (!cfg[key] || typeof cfg[key] !== 'string') {
-          throw new Error(`Λείπει το υποχρεωτικό πεδίο ${key} από το firebaseConfig.`);
-        }
-      }
+      const cfg = JSON.parse(normalized);
+      if (!cfg.apiKey || !cfg.projectId) throw new Error('Λείπουν apiKey ή projectId.');
       return cfg;
     }
 
     function resolveFirebaseConfig() {
       if (typeof window.__firebase_config !== 'undefined' && window.__firebase_config) {
-        const raw = typeof window.__firebase_config === 'string'
+        return typeof window.__firebase_config === 'string'
           ? parseFirebaseConfig(window.__firebase_config)
           : window.__firebase_config;
-        const normalized = normalizeEnvConfig(raw) || raw;
-        if (normalized.apiKey && normalized.projectId) return normalized;
       }
-
-      const envCfg = normalizeEnvConfig(window.__ENV__ || window.__FIREBASE_ENV__);
-      if (envCfg) return envCfg;
-
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        return parseFirebaseConfig(saved);
-      }
-
-      return null;
+      return saved ? parseFirebaseConfig(saved) : null;
     }
 
     function openFirebaseModal(errMsg = '') {
@@ -282,60 +307,56 @@
 
     window.closeModal = (id) => document.getElementById(id).classList.remove('open');
 
-    async function testFirestoreConnection(firestoreInstance) {
-      const probeQuery = query(collection(firestoreInstance, 'clients'), limit(1));
-      await getDocs(probeQuery);
-    }
-
     async function initFirebase(cfg) {
-      if (!cfg || !cfg.apiKey || !cfg.projectId) {
-        throw new Error('Firebase config not defined.');
-      }
-
-      if (unsubClients) {
-        unsubClients();
-        unsubClients = null;
-      }
-
-      for (const existing of getApps()) {
-        await deleteApp(existing);
-      }
-
-      firebaseApp = initializeApp(cfg);
-      db = getFirestore(firebaseApp);
-
-      await testFirestoreConnection(db);
+      if (unsubClients) { unsubClients(); unsubClients = null; }
+      for (const existing of getApps()) { await deleteApp(existing); }
+      const app = initializeApp(cfg);
+      db = getFirestore(app);
+      await getDocs(query(collection(db, 'clients'), limit(1)));
 
       document.getElementById('firebaseModal').classList.remove('open');
       document.getElementById('statusBar').innerHTML = `<span class="status-pill">Συνδεδεμένο: ${esc(cfg.projectId)}</span>`;
 
-      const q = query(collection(db, 'clients'), orderBy('name'));
-      unsubClients = onSnapshot(q, (snap) => {
-        clients = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      unsubClients = onSnapshot(query(collection(db, 'clients'), orderBy('name')), (snap) => {
+        clients = snap.docs.map(d => normalizeClient({ id: d.id, ...d.data() }));
+        if (selectedClientId) {
+          const cur = clients.find(c => c.id === selectedClientId);
+          if (cur && cur.pets.length && !cur.pets.some(p => p.id === selectedPetId)) {
+            selectedPetId = cur.pets[0].id;
+          }
+        }
         renderClients();
         renderDetail();
-      }, (err) => {
-        openFirebaseModal('Σφάλμα Firestore: ' + err.message);
-      });
+      }, (err) => openFirebaseModal('Σφάλμα Firestore: ' + err.message));
     }
 
     function renderClients() {
       const term = document.getElementById('searchInput').value.trim().toLowerCase();
-      const filtered = clients.filter(c =>
-        (c.name || '').toLowerCase().includes(term) ||
-        (c.phone || '').toLowerCase().includes(term) ||
-        (c.pet?.name || '').toLowerCase().includes(term)
-      );
+      const filtered = clients.filter(c => {
+        const petNames = (c.pets || []).map(p => p.name || '').join(' ').toLowerCase();
+        return (c.name || '').toLowerCase().includes(term) ||
+          (c.phone || '').toLowerCase().includes(term) ||
+          petNames.includes(term);
+      });
       const el = document.getElementById('clientList');
-      el.innerHTML = filtered.map(c => `
-        <div class="client-item ${c.id === selectedClientId ? 'active' : ''}" data-id="${c.id}">
-          <strong>${esc(c.name)}</strong><br/>
-          <span class="muted">${esc(c.phone || '')} · ${esc(c.pet?.name || '')}</span>
-        </div>
-      `).join('') || '<div class="muted">Δεν βρέθηκαν εγγραφές.</div>';
+      el.innerHTML = filtered.map(c => {
+        const petsLabel = (c.pets || []).map(p => p.name).filter(Boolean).join(', ');
+        return `
+          <div class="client-item ${c.id === selectedClientId ? 'active' : ''}" data-id="${c.id}">
+            <strong>${esc(c.name)}</strong><br/>
+            <span class="muted">${esc(c.phone || '')} · ${esc(petsLabel || 'Χωρίς ζώο')}</span>
+          </div>
+        `;
+      }).join('') || '<div class="muted">Δεν βρέθηκαν εγγραφές.</div>';
 
       el.querySelectorAll('.client-item').forEach(node => {
-        node.onclick = () => { selectedClientId = node.dataset.id; renderClients(); renderDetail(); };
+        node.onclick = () => {
+          selectedClientId = node.dataset.id;
+          const c = clients.find(x => x.id === selectedClientId);
+          selectedPetId = c?.pets?.[0]?.id || null;
+          renderClients();
+          renderDetail();
+        };
       });
     }
 
@@ -346,8 +367,13 @@
         panel.innerHTML = '<div class="card muted">Επίλεξε πελάτη ή πάτα «+ Νέος Πελάτης».</div>';
         return;
       }
-      const exams = c.exams || [];
-      const products = c.products || [];
+
+      const pets = c.pets || [];
+      const activePet = pets.find(p => p.id === selectedPetId) || pets[0] || null;
+      if (activePet) selectedPetId = activePet.id;
+
+      const exams = activePet?.exams || [];
+      const products = activePet?.products || [];
 
       panel.innerHTML = `
         <div class="card">
@@ -356,75 +382,97 @@
               <h2 style="margin:0;">${esc(c.name)}</h2>
               <div class="muted">${esc(c.phone || '')} · ${esc(c.address || '')}</div>
             </div>
-            <button type="button" class="secondary" id="editClientBtn">Επεξεργασία</button>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="secondary" id="editClientBtn">Επεξεργασία Πελάτη</button>
+              <button type="button" id="addPetBtn">+ Καταχώρηση Νέου Ζώου</button>
+            </div>
           </div>
-          <hr style="border:0;border-top:1px solid var(--border);margin:12px 0;"/>
-          <strong>Ζώο</strong>
-          <div class="pet-stack">
-            <div>Όνομα: <strong>${esc(c.pet?.name || '')}</strong></div>
-            <div>Είδος: ${esc(c.pet?.species || '')}</div>
-            <div>Ράτσα: ${esc(c.pet?.breed || '')}</div>
-            <div>Ηλικία: ${esc(c.pet?.age || '')}</div>
+
+          <div class="pet-tabs">
+            ${pets.map(p => `
+              <button type="button" class="secondary pet-tab ${activePet && p.id === activePet.id ? 'active' : ''}" data-pet-id="${p.id}">
+                ${esc(p.name || 'Ζώο')} (${esc(p.species || '')})
+              </button>
+            `).join('')}
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" id="addExamBtn">+ Νέα Εξέταση</button>
-            <button type="button" class="secondary" id="addProductBtn">+ Προϊόν / Αγορά</button>
-          </div>
+
+          ${activePet ? `
+            <hr style="border:0;border-top:1px solid var(--border);margin:12px 0;"/>
+            <div class="record-head">
+              <strong>Στοιχεία Ζώου</strong>
+              <button type="button" class="secondary" id="editPetBtn">Επεξεργασία Ζώου</button>
+            </div>
+            <div class="pet-stack">
+              <div>Όνομα: <strong>${esc(activePet.name)}</strong></div>
+              <div>Είδος: ${esc(activePet.species || '')}</div>
+              <div>Ράτσα: ${esc(activePet.breed || '')}</div>
+              <div>Ηλικία: ${esc(activePet.age || '')}</div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" id="addExamBtn">+ Νέα Εξέταση</button>
+              <button type="button" class="secondary" id="addProductBtn">+ Προϊόν / Αγορά</button>
+            </div>
+          ` : '<div class="muted">Δεν έχει καταχωρηθεί ζώο σε αυτόν τον πελάτη.</div>'}
         </div>
 
-        <div class="card">
-          <h3 style="margin-top:0;">Εξετάσεις</h3>
-          ${exams.map(ex => `
-            <div class="record">
-              <div class="record-head">
-                <strong>${esc(ex.date || '')}</strong>
-                <div style="display:flex; gap:6px;">
-                  <button type="button" class="secondary edit-exam" data-id="${ex.id}">Επεξεργασία</button>
-                  <button type="button" class="danger del-exam" data-id="${ex.id}">Διαγραφή</button>
+        ${activePet ? `
+          <div class="card">
+            <h3 style="margin-top:0;">Εξετάσεις — ${esc(activePet.name)}</h3>${exams.map(ex => `
+              <div class="record">
+                <div class="record-head">
+                  <strong>${esc(formatDateEU(ex.date))}</strong>
+                  <div style="display:flex; gap:6px;">
+                    <button type="button" class="secondary edit-exam" data-id="${ex.id}">Επεξεργασία</button>
+                    <button type="button" class="danger del-exam" data-id="${ex.id}">Διαγραφή</button>
+                  </div>
+                </div>
+                <div class="muted" style="margin-top:6px;">
+                  Βάρος: ${esc(ex.weight || '-')} kg · Θερμοκρασία: ${esc(ex.temp || '-')} °C · Εμβόλιο: ${esc(ex.vaccine || '-')}
+                </div>
+                <div style="margin-top:6px;">${esc(ex.notes || '')}</div>
+                <div class="photos">
+                  ${(ex.photos || []).map(src => `<img src="${src}" alt="Φωτογραφία εξέτασης" style="width:96px;height:96px;object-fit:cover;border-radius:8px;" />`).join('')}
                 </div>
               </div>
-              <div class="muted" style="margin-top:6px;">
-                Βάρος: ${esc(ex.weight || '-')} kg · Θερμοκρασία: ${esc(ex.temp || '-')} °C · Εμβόλιο: ${esc(ex.vaccine || '-')}
-              </div>
-              <div style="margin-top:6px;">${esc(ex.notes || '')}</div>
-              <div class="photos">
-                ${(ex.photos || []).map(src => `<img src="${src}" alt="Φωτογραφία εξέτασης" style="width:96px;height:96px;object-fit:cover;border-radius:8px;" />`).join('')}
-              </div>
-            </div>
-          `).join('') || '<div class="muted">Δεν υπάρχουν εξετάσεις.</div>'}
-        </div>
+            `).join('') || '<div class="muted">Δεν υπάρχουν εξετάσεις.</div>'}
+          </div>
 
-        <div class="card">
-          <h3 style="margin-top:0;">Προϊόντα / Αγορές</h3>
-          ${products.map(pr => `
-            <div class="record">
-              <strong>${esc(pr.item)}</strong> <span class="muted">(${esc(pr.date || '')})</span>
-              ${pr.notes ? `<div style="margin-top:4px;">${esc(pr.notes)}</div>` : ''}
-            </div>
-          `).join('') || '<div class="muted">Δεν υπάρχουν καταχωρήσεις προϊόντων.</div>'}
-        </div>
+          <div class="card">
+            <h3 style="margin-top:0;">Προϊόντα / Αγορές — ${esc(activePet.name)}</h3>${products.map(pr => `
+              <div class="record">
+                <strong>${esc(pr.item)}</strong> <span class="muted">(${esc(formatDateEU(pr.date))})</span>
+                ${pr.notes ? `<div style="margin-top:4px;">${esc(pr.notes)}</div>` : ''}
+              </div>
+            `).join('') || '<div class="muted">Δεν υπάρχουν καταχωρήσεις προϊόντων.</div>'}
+          </div>
+        ` : ''}
       `;
 
+      panel.querySelectorAll('.pet-tab').forEach(btn => {
+        btn.onclick = () => { selectedPetId = btn.dataset.petId; renderDetail(); };
+      });
+
       document.getElementById('editClientBtn').onclick = () => {
-        document.getElementById('clientModalTitle').textContent = 'Επεξεργασία Πελάτη & Ζώου';
+        document.getElementById('clientModalTitle').textContent = 'Επεξεργασία Πελάτη';
+        document.getElementById('initialPetBlock').style.display = 'none';
         document.getElementById('cName').value = c.name || '';
         document.getElementById('cPhone').value = c.phone || '';
         document.getElementById('cAddress').value = c.address || '';
-        document.getElementById('pName').value = c.pet?.name || '';
-        document.getElementById('pSpecies').value = c.pet?.species || 'Σκύλος';
-        document.getElementById('pBreed').value = c.pet?.breed || '';
-        document.getElementById('pAge').value = c.pet?.age || '';
         document.getElementById('clientModal').dataset.editId = c.id;
         document.getElementById('clientModal').classList.add('open');
       };
 
-      document.getElementById('addExamBtn').onclick = () => openExamModal(null);
-      document.getElementById('addProductBtn').onclick = () => {
-        document.getElementById('prItem').value = '';
-        document.getElementById('prDate').value = new Date().toISOString().slice(0, 10);
-        document.getElementById('prNotes').value = '';
-        document.getElementById('productModal').classList.add('open');
-      };
+      document.getElementById('addPetBtn').onclick = () => openPetModal(null);
+      if (activePet) {
+        document.getElementById('editPetBtn').onclick = () => openPetModal(activePet);
+        document.getElementById('addExamBtn').onclick = () => openExamModal(null);
+        document.getElementById('addProductBtn').onclick = () => {
+          document.getElementById('prItem').value = '';
+          document.getElementById('prDate').value = new Date().toISOString().slice(0, 10);
+          document.getElementById('prNotes').value = '';
+          document.getElementById('productModal').classList.add('open');
+        };
+      }
 
       panel.querySelectorAll('.edit-exam').forEach(btn => {
         btn.onclick = () => openExamModal(exams.find(x => x.id === btn.dataset.id));
@@ -432,11 +480,46 @@
       panel.querySelectorAll('.del-exam').forEach(btn => {
         btn.onclick = async () => {
           if (!confirm('Διαγραφή αυτής της εξέτασης;')) return;
-          const next = exams.filter(x => x.id !== btn.dataset.id);
-          await updateDoc(doc(db, 'clients', c.id), { exams: next });
+          const nextPets = pets.map(p => p.id === activePet.id
+            ? { ...p, exams: (p.exams || []).filter(x => x.id !== btn.dataset.id) }
+            : p
+          );
+          await updateDoc(doc(db, 'clients', c.id), { pets: nextPets });
         };
       });
     }
+
+    function openPetModal(pet) {
+      editingPetId = pet ? pet.id : null;
+      document.getElementById('petModalTitle').textContent = pet ? 'Επεξεργασία Ζώου' : 'Καταχώρηση Νέου Ζώου';
+      document.getElementById('pName').value = pet?.name || '';
+      document.getElementById('pSpecies').value = pet?.species || 'Σκύλος';
+      document.getElementById('pBreed').value = pet?.breed || '';
+      document.getElementById('pAge').value = pet?.age || '';
+      document.getElementById('petModal').classList.add('open');
+    }
+
+    document.getElementById('savePetBtn').onclick = async () => {
+      const c = clients.find(x => x.id === selectedClientId);
+      if (!c || !db) return;
+      const name = document.getElementById('pName').value.trim();
+      if (!name) return alert('Συμπλήρωσε όνομα ζώου.');
+      const species = document.getElementById('pSpecies').value;
+      const breed = document.getElementById('pBreed').value.trim();
+      const age = document.getElementById('pAge').value.trim();
+
+      const pets = [...(c.pets || [])];
+      if (editingPetId) {
+        const idx = pets.findIndex(p => p.id === editingPetId);
+        if (idx >= 0) pets[idx] = { ...pets[idx], name, species, breed, age };
+      } else {
+        const newPet = { id: crypto.randomUUID(), name, species, breed, age, exams: [], products: [] };
+        pets.push(newPet);
+        selectedPetId = newPet.id;
+      }
+      await updateDoc(doc(db, 'clients', c.id), { pets });
+      closeModal('petModal');
+    };
 
     function openExamModal(ex) {
       editingExamId = ex ? ex.id : null;
@@ -467,8 +550,7 @@
 
     document.getElementById('ePhotosInput').onchange = async (e) => {
       for (const file of Array.from(e.target.files || [])) {
-        const dataUrl = await compressImage(file);
-        draftExamPhotos.push(dataUrl);
+        draftExamPhotos.push(await compressImage(file));
       }
       renderExamPhotoDrafts();
     };
@@ -494,9 +576,10 @@
     }
 
     document.getElementById('newClientBtn').onclick = () => {
-      document.getElementById('clientModalTitle').textContent = 'Νέος Πελάτης & Ζώο';
-      ['cName','cPhone','cAddress','pName','pBreed','pAge'].forEach(id => document.getElementById(id).value = '');
-      document.getElementById('pSpecies').value = 'Σκύλος';
+      document.getElementById('clientModalTitle').textContent = 'Νέος Πελάτης';
+      document.getElementById('initialPetBlock').style.display = 'block';
+      ['cName','cPhone','cAddress','cPetName','cPetBreed','cPetAge'].forEach(id => document.getElementById(id).value = '');
+      document.getElementById('cPetSpecies').value = 'Σκύλος';
       delete document.getElementById('clientModal').dataset.editId;
       document.getElementById('clientModal').classList.add('open');
     };
@@ -505,31 +588,36 @@
       if (!db) return openFirebaseModal('Συνδέσου πρώτα στο Firebase.');
       const modal = document.getElementById('clientModal');
       const editId = modal.dataset.editId;
-      const payload = {
-        name: document.getElementById('cName').value.trim(),
-        phone: document.getElementById('cPhone').value.trim(),
-        address: document.getElementById('cAddress').value.trim(),
-        pet: {
-          name: document.getElementById('pName').value.trim(),
-          species: document.getElementById('pSpecies').value,
-          breed: document.getElementById('pBreed').value.trim(),
-          age: document.getElementById('pAge').value.trim()
-        }
-      };
-      if (!payload.name || !payload.pet.name) return alert('Συμπλήρωσε ονοματεπώνυμο και όνομα ζώου.');
+      const name = document.getElementById('cName').value.trim();
+      const phone = document.getElementById('cPhone').value.trim();
+      const address = document.getElementById('cAddress').value.trim();
+      if (!name) return alert('Συμπλήρωσε ονοματεπώνυμο.');
+
       if (editId) {
-        await updateDoc(doc(db, 'clients', editId), payload);
+        await updateDoc(doc(db, 'clients', editId), { name, phone, address });
       } else {
+        const petName = document.getElementById('cPetName').value.trim();
+        const pets = petName ? [{
+          id: crypto.randomUUID(),
+          name: petName,
+          species: document.getElementById('cPetSpecies').value,
+          breed: document.getElementById('cPetBreed').value.trim(),
+          age: document.getElementById('cPetAge').value.trim(),
+          exams: [],
+          products: []
+        }] : [];
         const ref = doc(collection(db, 'clients'));
-        await setDoc(ref, { ...payload, exams: [], products: [] });
+        await setDoc(ref, { name, phone, address, pets });
         selectedClientId = ref.id;
+        selectedPetId = pets[0]?.id || null;
       }
       closeModal('clientModal');
     };
 
     document.getElementById('saveExamBtn').onclick = async () => {
       const c = clients.find(x => x.id === selectedClientId);
-      if (!c || !db) return;
+      const pet = c?.pets?.find(p => p.id === selectedPetId);
+      if (!c || !pet || !db) return;
       const record = {
         id: editingExamId || crypto.randomUUID(),
         date: document.getElementById('eDate').value,
@@ -539,16 +627,18 @@
         notes: document.getElementById('eNotes').value.trim(),
         photos: draftExamPhotos
       };
-      const exams = [...(c.exams || [])];
+      const exams = [...(pet.exams || [])];
       const idx = exams.findIndex(x => x.id === record.id);
       if (idx >= 0) exams[idx] = record; else exams.unshift(record);
-      await updateDoc(doc(db, 'clients', c.id), { exams });
+      const nextPets = c.pets.map(p => p.id === pet.id ? { ...p, exams } : p);
+      await updateDoc(doc(db, 'clients', c.id), { pets: nextPets });
       closeModal('examModal');
     };
 
     document.getElementById('saveProductBtn').onclick = async () => {
       const c = clients.find(x => x.id === selectedClientId);
-      if (!c || !db) return;
+      const pet = c?.pets?.find(p => p.id === selectedPetId);
+      if (!c || !pet || !db) return;
       const item = document.getElementById('prItem').value.trim();
       if (!item) return alert('Συμπλήρωσε τι πήρε.');
       const products = [{
@@ -556,44 +646,7 @@
         item,
         date: document.getElementById('prDate').value,
         notes: document.getElementById('prNotes').value.trim()
-      }, ...(c.products || [])];
-      await updateDoc(doc(db, 'clients', c.id), { products });
+      }, ...(pet.products || [])];
+      const nextPets = c.pets.map(p => p.id === pet.id ? { ...p, products } : p);
+      await updateDoc(doc(db, 'clients', c.id), { pets: nextPets });
       closeModal('productModal');
-    };
-
-    document.getElementById('openFirebaseBtn').onclick = () => openFirebaseModal();
-    document.getElementById('clearFirebaseBtn').onclick = () => {
-      localStorage.removeItem(STORAGE_KEY);
-      document.getElementById('firebaseConfigInput').value = '';
-      document.getElementById('firebaseError').textContent = '';
-    };
-    document.getElementById('saveFirebaseBtn').onclick = async () => {
-      try {
-        const cfg = parseFirebaseConfig(document.getElementById('firebaseConfigInput').value);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg, null, 2));
-        await initFirebase(cfg);
-      } catch (err) {
-        document.getElementById('firebaseError').textContent = err.message;
-      }
-    };
-    document.getElementById('searchInput').oninput = renderClients;
-
-    function esc(s) {
-      return String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
-    }
-
-    (async () => {
-      try {
-        const cfg = resolveFirebaseConfig();
-        if (!cfg) {
-          openFirebaseModal('Firebase config not defined.');
-          return;
-        }
-        await initFirebase(cfg);
-      } catch (err) {
-        openFirebaseModal(err.message || 'Firebase config not defined.');
-      }
-    })();
-  </script>
-</body>
-</html>
