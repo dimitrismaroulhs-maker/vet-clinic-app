@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Κτηνιατρείο — Καρτέλες Πελατών</title>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --card: #ffffff;
+      --text: #111827;
+      --muted: #6b7280;
+      --primary: #0f766e;
+      --primary-hover: #115e59;
+      --border: #e5e7eb;
+      --danger: #b91c1c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand { font-weight: 700; font-size: 18px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    input, select, textarea, button {
+      font: inherit;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      padding: 9px 12px;
+    }
+    button {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover { background: var(--primary-hover); }
+    button.secondary { background: #fff; color: var(--text); border-color: var(--border); }
+    button.danger { background: var(--danger); border-color: var(--danger); }
+    main { max-width: 1120px; margin: 16px auto; padding: 0 14px 48px; }
+    .grid { display: grid; grid-template-columns: 320px 1fr; gap: 16px; }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .client-item {
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 8px;
+      cursor: pointer;
+    }
+    .client-item.active { border-color: var(--primary); background: #f0fdfa; }
+    .pet-stack { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 12px; }
+    .record {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 10px;
+      background: #fafafa;
+    }
+    .record-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .photos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .photo-wrap { position: relative; }
+    .photo-wrap img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
+    .photo-wrap button {
+      position: absolute; top: -6px; right: -6px; padding: 2px 6px; font-size: 12px; border-radius: 999px;
+    }
+    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 10px; }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,.55);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 100;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: #fff; border-radius: 14px; padding: 20px; width: 100%; max-width: 560px; max-height: 90vh; overflow: auto;
+    }
+    .muted { color: var(--muted); font-size: 14px; }
+    .error { color: var(--danger); font-size: 14px; margin-top: 8px; }
+    .status-pill { font-size: 12px; padding: 4px 8px; border-radius: 999px; background: #ecfdf5; color: #065f46; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">🐾 Κτηνιατρείο</div>
+    <div class="toolbar">
+      <input id="searchInput" type="search" placeholder="Αναζήτηση πελάτη, τηλεφώνου, ζώου..." />
+      <button type="button" id="newClientBtn">+ Νέος Πελάτης</button>
+      <button type="button" class="secondary" id="openFirebaseBtn">Ρύθμιση Firebase</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="statusBar" class="muted" style="margin-bottom:10px;">Αναμονή σύνδεσης...</div>
+    <div class="grid">
+      <section class="card">
+        <h3 style="margin-top:0;">Πελάτες</h3>
+        <div id="clientList"></div>
+      </section>
+
+      <section id="detailPanel">
+        <div class="card muted">Επίλεξε πελάτη από τη λίστα ή πάτα «+ Νέος Πελάτης».</div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Modal Ρύθμισης Firebase -->
+  <div id="firebaseModal" class="modal-backdrop" aria-modal="true">
+    <div class="modal">
+      <h3 style="margin-top:0;">Ρύθμιση Firebase (ανά tablet)</h3>
+      <p class="muted">Επικόλλησε το <code>firebaseConfig</code> από το Firebase Console (JSON ή <code>const firebaseConfig = { ... }</code>). Αποθηκεύεται τοπικά σε αυτό το tablet.</p>
+      <textarea id="firebaseConfigInput" rows="8" style="width:100%; font-family:monospace; font-size:12px;" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}'></textarea>
+      <div id="firebaseError" class="error"></div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+        <button type="button" class="secondary" id="clearFirebaseBtn">Καθαρισμός</button>
+        <button type="button" id="saveFirebaseBtn">Αποθήκευση &amp; Σύνδεση</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Πελάτη & Ζώου -->
+  <div id="clientModal" class="modal-backdrop">
+    <div class="modal">
+      <h3 id="clientModalTitle" style="margin-top:0;">Νέος Πελάτης &amp; Ζώο</h3>
+      <div class="row">
+        <input id="cName" placeholder="Ονοματεπώνυμο *" required />
+        <input id="cPhone" placeholder="Τηλέφωνο *" required />
+      </div>
+      <input id="cAddress" placeholder="Διεύθυνση" style="width:100%; margin-bottom:12px;" />
+      <h4>Στοιχεία Ζώου (κάθετα)</h4>
+      <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px;">
+        <input id="pName" placeholder="Όνομα ζώου *" required />
+        <select id="pSpecies">
+          <option value="Σκύλος">Σκύλος</option>
+          <option value="Γάτα">Γάτα</option>
+          <option value="Άλλο">Άλλο</option>
+        </select>
+        <input id="pBreed" placeholder="Ράτσα" />
+        <input id="pAge" placeholder="Ηλικία" />
+      </div>
+      <div style="display:flex; gap:8px; justify-content:flex-end;">
+        <button type="button" class="secondary" onclick="closeModal('clientModal')">Άκυρο</button>
+        <button type="button" id="saveClientBtn">Αποθήκευση</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Εξέτασης (Προσθήκη / Επεξεργασία) -->
+  <div id="examModal" class="modal-backdrop">
+    <div class="modal">
+      <h3 id="examModalTitle" style="margin-top:0;">Νέα Εξέταση</h3>
+      <div class="row">
+        <input id="eDate" type="date" />
+        <input id="eWeight" placeholder="Βάρος (kg)" />
+        <input id="eTemp" placeholder="Θερμοκρασία (°C)" />
+      </div>
+      <input id="eVaccine" placeholder="Εμβόλιο" style="width:100%; margin-bottom:10px;" />
+      <textarea id="eNotes" rows="3" placeholder="Σχόλια εξέτασης" style="width:100%; margin-bottom:10px;"></textarea>
+      <label class="muted">Φωτογραφίες (κάμερα tablet ή συλλογή)</label>
+      <input id="ePhotosInput" type="file" accept="image/*" capture="environment" multiple style="width:100%; margin:6px 0 10px;" />
+      <div id="ePhotosPreview" class="photos"></div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+        <button type="button" class="secondary" onclick="closeModal('examModal')">Άκυρο</button>
+        <button type="button" id="saveExamBtn">Αποθήκευση Εξέτασης</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Προϊόντος / Αγοράς (χωρίς τιμή) -->
+  <div id="productModal" class="modal-backdrop">
+    <div class="modal">
+      <h3 style="margin-top:0;">Καταχώρηση Προϊόντος / Αγοράς</h3>
+      <input id="prItem" placeholder="Τι πήρε (Bluetooth barcode scanner ή πληκτρολόγηση) *" style="width:100%; margin-bottom:10px;" />
+      <input id="prDate" type="date" style="width:100%; margin-bottom:10px;" />
+      <textarea id="prNotes" rows="2" placeholder="Προαιρετικά σχόλια" style="width:100%; margin-bottom:12px;"></textarea>
+      <div style="display:flex; gap:8px; justify-content:flex-end;">
+        <button type="button" class="secondary" onclick="closeModal('productModal')">Άκυρο</button>
+        <button type="button" id="saveProductBtn">Αποθήκευση</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp, getApps, deleteApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+    import {
+      getFirestore, collection, doc, setDoc, updateDoc, onSnapshot, query, orderBy, limit, getDocs
+    } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+
+    const STORAGE_KEY = 'vet_firebase_config_v1';
+    const REQUIRED_KEYS = ['apiKey', 'projectId'];
+
+    let firebaseApp = null;
+    let db = null;
+    let unsubClients = null;
+    let clients = [];
+    let selectedClientId = null;
+    let editingExamId = null;
+    let draftExamPhotos = [];
+
+    function normalizeEnvConfig(envObj) {
+      if (!envObj || typeof envObj !== 'object') return null;
+      const mapped = {
+        apiKey: envObj.apiKey || envObj.VITE_FIREBASE_API_KEY || envObj.FIREBASE_API_KEY,
+        authDomain: envObj.authDomain || envObj.VITE_FIREBASE_AUTH_DOMAIN || envObj.FIREBASE_AUTH_DOMAIN,
+        projectId: envObj.projectId || envObj.VITE_FIREBASE_PROJECT_ID || envObj.FIREBASE_PROJECT_ID,
+        storageBucket: envObj.storageBucket || envObj.VITE_FIREBASE_STORAGE_BUCKET || envObj.FIREBASE_STORAGE_BUCKET,
+        messagingSenderId: envObj.messagingSenderId || envObj.VITE_FIREBASE_MESSAGING_SENDER_ID || envObj.FIREBASE_MESSAGING_SENDER_ID,
+        appId: envObj.appId || envObj.VITE_FIREBASE_APP_ID || envObj.FIREBASE_APP_ID,
+        measurementId: envObj.measurementId || envObj.VITE_FIREBASE_MEASUREMENT_ID || envObj.FIREBASE_MEASUREMENT_ID
+      };
+      return mapped.apiKey && mapped.projectId ? mapped : null;
+    }
+
+    function parseFirebaseConfig(raw) {
+      const trimmed = (raw || '').trim();
+      if (!trimmed) throw new Error('Firebase config not defined.');
+
+      const match = trimmed.match(/\{[\s\S]*\}/);
+      if (!match) throw new Error('Δεν βρέθηκε έγκυρο αντικείμενο firebaseConfig { ... }.');
+
+      const normalized = match[0]
+        .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
+        .replace(/'/g, '"')
+        .replace(/,\s*([}\]])/g, '$1');
+
+      const parsed = JSON.parse(normalized);
+      const cfg = normalizeEnvConfig(parsed) || parsed;
+
+      for (const key of REQUIRED_KEYS) {
+        if (!cfg[key] || typeof cfg[key] !== 'string') {
+          throw new Error(`Λείπει το υποχρεωτικό πεδίο ${key} από το firebaseConfig.`);
+        }
+      }
+      return cfg;
+    }
+
+    function resolveFirebaseConfig() {
+      if (typeof window.__firebase_config !== 'undefined' && window.__firebase_config) {
+        const raw = typeof window.__firebase_config === 'string'
+          ? parseFirebaseConfig(window.__firebase_config)
+          : window.__firebase_config;
+        const normalized = normalizeEnvConfig(raw) || raw;
+        if (normalized.apiKey && normalized.projectId) return normalized;
+      }
+
+      const envCfg = normalizeEnvConfig(window.__ENV__ || window.__FIREBASE_ENV__);
+      if (envCfg) return envCfg;
+
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        return parseFirebaseConfig(saved);
+      }
+
+      return null;
+    }
+
+    function openFirebaseModal(errMsg = '') {
+      document.getElementById('firebaseConfigInput').value = localStorage.getItem(STORAGE_KEY) || '';
+      document.getElementById('firebaseError').textContent = errMsg;
+      document.getElementById('firebaseModal').classList.add('open');
+    }
+
+    window.closeModal = (id) => document.getElementById(id).classList.remove('open');
+
+    async function testFirestoreConnection(firestoreInstance) {
+      const probeQuery = query(collection(firestoreInstance, 'clients'), limit(1));
+      await getDocs(probeQuery);
+    }
+
+    async function initFirebase(cfg) {
+      if (!cfg || !cfg.apiKey || !cfg.projectId) {
+        throw new Error('Firebase config not defined.');
+      }
+
+      if (unsubClients) {
+        unsubClients();
+        unsubClients = null;
+      }
+
+      for (const existing of getApps()) {
+        await deleteApp(existing);
+      }
+
+      firebaseApp = initializeApp(cfg);
+      db = getFirestore(firebaseApp);
+
+      await testFirestoreConnection(db);
+
+      document.getElementById('firebaseModal').classList.remove('open');
+      document.getElementById('statusBar').innerHTML = `<span class="status-pill">Συνδεδεμένο: ${esc(cfg.projectId)}</span>`;
+
+      const q = query(collection(db, 'clients'), orderBy('name'));
+      unsubClients = onSnapshot(q, (snap) => {
+        clients = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        renderClients();
+        renderDetail();
+      }, (err) => {
+        openFirebaseModal('Σφάλμα Firestore: ' + err.message);
+      });
+    }
+
+    function renderClients() {
+      const term = document.getElementById('searchInput').value.trim().toLowerCase();
+      const filtered = clients.filter(c =>
+        (c.name || '').toLowerCase().includes(term) ||
+        (c.phone || '').toLowerCase().includes(term) ||
+        (c.pet?.name || '').toLowerCase().includes(term)
+      );
+      const el = document.getElementById('clientList');
+      el.innerHTML = filtered.map(c => `
+        <div class="client-item ${c.id === selectedClientId ? 'active' : ''}" data-id="${c.id}">
+          <strong>${esc(c.name)}</strong><br/>
+          <span class="muted">${esc(c.phone || '')} · ${esc(c.pet?.name || '')}</span>
+        </div>
+      `).join('') || '<div class="muted">Δεν βρέθηκαν εγγραφές.</div>';
+
+      el.querySelectorAll('.client-item').forEach(node => {
+        node.onclick = () => { selectedClientId = node.dataset.id; renderClients(); renderDetail(); };
+      });
+    }
+
+    function renderDetail() {
+      const panel = document.getElementById('detailPanel');
+      const c = clients.find(x => x.id === selectedClientId);
+      if (!c) {
+        panel.innerHTML = '<div class="card muted">Επίλεξε πελάτη ή πάτα «+ Νέος Πελάτης».</div>';
+        return;
+      }
+      const exams = c.exams || [];
+      const products = c.products || [];
+
+      panel.innerHTML = `
+        <div class="card">
+          <div class="record-head">
+            <div>
+              <h2 style="margin:0;">${esc(c.name)}</h2>
+              <div class="muted">${esc(c.phone || '')} · ${esc(c.address || '')}</div>
+            </div>
+            <button type="button" class="secondary" id="editClientBtn">Επεξεργασία</button>
+          </div>
+          <hr style="border:0;border-top:1px solid var(--border);margin:12px 0;"/>
+          <strong>Ζώο</strong>
+          <div class="pet-stack">
+            <div>Όνομα: <strong>${esc(c.pet?.name || '')}</strong></div>
+            <div>Είδος: ${esc(c.pet?.species || '')}</div>
+            <div>Ράτσα: ${esc(c.pet?.breed || '')}</div>
+            <div>Ηλικία: ${esc(c.pet?.age || '')}</div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="addExamBtn">+ Νέα Εξέταση</button>
+            <button type="button" class="secondary" id="addProductBtn">+ Προϊόν / Αγορά</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0;">Εξετάσεις</h3>
+          ${exams.map(ex => `
+            <div class="record">
+              <div class="record-head">
+                <strong>${esc(ex.date || '')}</strong>
+                <div style="display:flex; gap:6px;">
+                  <button type="button" class="secondary edit-exam" data-id="${ex.id}">Επεξεργασία</button>
+                  <button type="button" class="danger del-exam" data-id="${ex.id}">Διαγραφή</button>
+                </div>
+              </div>
+              <div class="muted" style="margin-top:6px;">
+                Βάρος: ${esc(ex.weight || '-')} kg · Θερμοκρασία: ${esc(ex.temp || '-')} °C · Εμβόλιο: ${esc(ex.vaccine || '-')}
+              </div>
+              <div style="margin-top:6px;">${esc(ex.notes || '')}</div>
+              <div class="photos">
+                ${(ex.photos || []).map(src => `<img src="${src}" alt="Φωτογραφία εξέτασης" style="width:96px;height:96px;object-fit:cover;border-radius:8px;" />`).join('')}
+              </div>
+            </div>
+          `).join('') || '<div class="muted">Δεν υπάρχουν εξετάσεις.</div>'}
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0;">Προϊόντα / Αγορές</h3>
+          ${products.map(pr => `
+            <div class="record">
+              <strong>${esc(pr.item)}</strong> <span class="muted">(${esc(pr.date || '')})</span>
+              ${pr.notes ? `<div style="margin-top:4px;">${esc(pr.notes)}</div>` : ''}
+            </div>
+          `).join('') || '<div class="muted">Δεν υπάρχουν καταχωρήσεις προϊόντων.</div>'}
+        </div>
+      `;
+
+      document.getElementById('editClientBtn').onclick = () => {
+        document.getElementById('clientModalTitle').textContent = 'Επεξεργασία Πελάτη & Ζώου';
+        document.getElementById('cName').value = c.name || '';
+        document.getElementById('cPhone').value = c.phone || '';
+        document.getElementById('cAddress').value = c.address || '';
+        document.getElementById('pName').value = c.pet?.name || '';
+        document.getElementById('pSpecies').value = c.pet?.species || 'Σκύλος';
+        document.getElementById('pBreed').value = c.pet?.breed || '';
+        document.getElementById('pAge').value = c.pet?.age || '';
+        document.getElementById('clientModal').dataset.editId = c.id;
+        document.getElementById('clientModal').classList.add('open');
+      };
+
+      document.getElementById('addExamBtn').onclick = () => openExamModal(null);
+      document.getElementById('addProductBtn').onclick = () => {
+        document.getElementById('prItem').value = '';
+        document.getElementById('prDate').value = new Date().toISOString().slice(0, 10);
+        document.getElementById('prNotes').value = '';
+        document.getElementById('productModal').classList.add('open');
+      };
+
+      panel.querySelectorAll('.edit-exam').forEach(btn => {
+        btn.onclick = () => openExamModal(exams.find(x => x.id === btn.dataset.id));
+      });
+      panel.querySelectorAll('.del-exam').forEach(btn => {
+        btn.onclick = async () => {
+          if (!confirm('Διαγραφή αυτής της εξέτασης;')) return;
+          const next = exams.filter(x => x.id !== btn.dataset.id);
+          await updateDoc(doc(db, 'clients', c.id), { exams: next });
+        };
+      });
+    }
+
+    function openExamModal(ex) {
+      editingExamId = ex ? ex.id : null;
+      draftExamPhotos = ex ? [...(ex.photos || [])] : [];
+      document.getElementById('examModalTitle').textContent = ex ? 'Επεξεργασία Εξέτασης' : 'Νέα Εξέταση';
+      document.getElementById('eDate').value = ex?.date || new Date().toISOString().slice(0, 10);
+      document.getElementById('eWeight').value = ex?.weight || '';
+      document.getElementById('eTemp').value = ex?.temp || '';
+      document.getElementById('eVaccine').value = ex?.vaccine || '';
+      document.getElementById('eNotes').value = ex?.notes || '';
+      document.getElementById('ePhotosInput').value = '';
+      renderExamPhotoDrafts();
+      document.getElementById('examModal').classList.add('open');
+    }
+
+    function renderExamPhotoDrafts() {
+      const box = document.getElementById('ePhotosPreview');
+      box.innerHTML = draftExamPhotos.map((src, i) => `
+        <div class="photo-wrap">
+          <img src="${src}" alt="Προεπισκόπηση" />
+          <button type="button" class="danger" data-i="${i}">×</button>
+        </div>
+      `).join('');
+      box.querySelectorAll('button').forEach(b => {
+        b.onclick = () => { draftExamPhotos.splice(Number(b.dataset.i), 1); renderExamPhotoDrafts(); };
+      });
+    }
+
+    document.getElementById('ePhotosInput').onchange = async (e) => {
+      for (const file of Array.from(e.target.files || [])) {
+        const dataUrl = await compressImage(file);
+        draftExamPhotos.push(dataUrl);
+      }
+      renderExamPhotoDrafts();
+    };
+
+    function compressImage(file) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const max = 900;
+            const scale = Math.min(1, max / Math.max(img.width, img.height));
+            const canvas = document.createElement('canvas');
+            canvas.width = img.width * scale;
+            canvas.height = img.height * scale;
+            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/jpeg', 0.72));
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    document.getElementById('newClientBtn').onclick = () => {
+      document.getElementById('clientModalTitle').textContent = 'Νέος Πελάτης & Ζώο';
+      ['cName','cPhone','cAddress','pName','pBreed','pAge'].forEach(id => document.getElementById(id).value = '');
+      document.getElementById('pSpecies').value = 'Σκύλος';
+      delete document.getElementById('clientModal').dataset.editId;
+      document.getElementById('clientModal').classList.add('open');
+    };
+
+    document.getElementById('saveClientBtn').onclick = async () => {
+      if (!db) return openFirebaseModal('Συνδέσου πρώτα στο Firebase.');
+      const modal = document.getElementById('clientModal');
+      const editId = modal.dataset.editId;
+      const payload = {
+        name: document.getElementById('cName').value.trim(),
+        phone: document.getElementById('cPhone').value.trim(),
+        address: document.getElementById('cAddress').value.trim(),
+        pet: {
+          name: document.getElementById('pName').value.trim(),
+          species: document.getElementById('pSpecies').value,
+          breed: document.getElementById('pBreed').value.trim(),
+          age: document.getElementById('pAge').value.trim()
+        }
+      };
+      if (!payload.name || !payload.pet.name) return alert('Συμπλήρωσε ονοματεπώνυμο και όνομα ζώου.');
+      if (editId) {
+        await updateDoc(doc(db, 'clients', editId), payload);
+      } else {
+        const ref = doc(collection(db, 'clients'));
+        await setDoc(ref, { ...payload, exams: [], products: [] });
+        selectedClientId = ref.id;
+      }
+      closeModal('clientModal');
+    };
+
+    document.getElementById('saveExamBtn').onclick = async () => {
+      const c = clients.find(x => x.id === selectedClientId);
+      if (!c || !db) return;
+      const record = {
+        id: editingExamId || crypto.randomUUID(),
+        date: document.getElementById('eDate').value,
+        weight: document.getElementById('eWeight').value.trim(),
+        temp: document.getElementById('eTemp').value.trim(),
+        vaccine: document.getElementById('eVaccine').value.trim(),
+        notes: document.getElementById('eNotes').value.trim(),
+        photos: draftExamPhotos
+      };
+      const exams = [...(c.exams || [])];
+      const idx = exams.findIndex(x => x.id === record.id);
+      if (idx >= 0) exams[idx] = record; else exams.unshift(record);
+      await updateDoc(doc(db, 'clients', c.id), { exams });
+      closeModal('examModal');
+    };
+
+    document.getElementById('saveProductBtn').onclick = async () => {
+      const c = clients.find(x => x.id === selectedClientId);
+      if (!c || !db) return;
+      const item = document.getElementById('prItem').value.trim();
+      if (!item) return alert('Συμπλήρωσε τι πήρε.');
+      const products = [{
+        id: crypto.randomUUID(),
+        item,
+        date: document.getElementById('prDate').value,
+        notes: document.getElementById('prNotes').value.trim()
+      }, ...(c.products || [])];
+      await updateDoc(doc(db, 'clients', c.id), { products });
+      closeModal('productModal');
+    };
+
+    document.getElementById('openFirebaseBtn').onclick = () => openFirebaseModal();
+    document.getElementById('clearFirebaseBtn').onclick = () => {
+      localStorage.removeItem(STORAGE_KEY);
+      document.getElementById('firebaseConfigInput').value = '';
+      document.getElementById('firebaseError').textContent = '';
+    };
+    document.getElementById('saveFirebaseBtn').onclick = async () => {
+      try {
+        const cfg = parseFirebaseConfig(document.getElementById('firebaseConfigInput').value);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg, null, 2));
+        await initFirebase(cfg);
+      } catch (err) {
+        document.getElementById('firebaseError').textContent = err.message;
+      }
+    };
+    document.getElementById('searchInput').oninput = renderClients;
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    (async () => {
+      try {
+        const cfg = resolveFirebaseConfig();
+        if (!cfg) {
+          openFirebaseModal('Firebase config not defined.');
+          return;
+        }
+        await initFirebase(cfg);
+      } catch (err) {
+        openFirebaseModal(err.message || 'Firebase config not defined.');
+      }
+    })();
+  </script>
+</body>
+</html>
