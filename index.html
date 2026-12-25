@@ -417,7 +417,8 @@
 
         ${activePet ? `
           <div class="card">
-            <h3 style="margin-top:0;">Εξετάσεις — ${esc(activePet.name)}</h3>${exams.map(ex => `
+            <h3 style="margin-top:0;">Εξετάσεις — ${esc(activePet.name)}</h3>
+            ${exams.map(ex => `
               <div class="record">
                 <div class="record-head">
                   <strong>${esc(formatDateEU(ex.date))}</strong>
@@ -438,7 +439,8 @@
           </div>
 
           <div class="card">
-            <h3 style="margin-top:0;">Προϊόντα / Αγορές — ${esc(activePet.name)}</h3>${products.map(pr => `
+            <h3 style="margin-top:0;">Προϊόντα / Αγορές — ${esc(activePet.name)}</h3>
+            ${products.map(pr => `
               <div class="record">
                 <strong>${esc(pr.item)}</strong> <span class="muted">(${esc(formatDateEU(pr.date))})</span>
                 ${pr.notes ? `<div style="margin-top:4px;">${esc(pr.notes)}</div>` : ''}
@@ -650,3 +652,38 @@
       const nextPets = c.pets.map(p => p.id === pet.id ? { ...p, products } : p);
       await updateDoc(doc(db, 'clients', c.id), { pets: nextPets });
       closeModal('productModal');
+    };
+
+    document.getElementById('openFirebaseBtn').onclick = () => openFirebaseModal();
+    document.getElementById('clearFirebaseBtn').onclick = () => {
+      localStorage.removeItem(STORAGE_KEY);
+      document.getElementById('firebaseConfigInput').value = '';
+      document.getElementById('firebaseError').textContent = '';
+    };
+    document.getElementById('saveFirebaseBtn').onclick = async () => {
+      try {
+        const cfg = parseFirebaseConfig(document.getElementById('firebaseConfigInput').value);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg, null, 2));
+        await initFirebase(cfg);
+      } catch (err) {
+        document.getElementById('firebaseError').textContent = err.message;
+      }
+    };
+    document.getElementById('searchInput').oninput = renderClients;
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    (async () => {
+      try {
+        const cfg = resolveFirebaseConfig();
+        if (!cfg) return openFirebaseModal('Firebase config not defined.');
+        await initFirebase(cfg);
+      } catch (err) {
+        openFirebaseModal(err.message || 'Firebase config not defined.');
+      }
+    })();
+  </script>
+</body>
+</html>
